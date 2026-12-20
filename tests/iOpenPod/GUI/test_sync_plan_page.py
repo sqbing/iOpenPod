@@ -660,8 +660,15 @@ def test_completed_scans_open_selection_with_matched_checked_and_host_only_unche
     class FakeMediaFoldersDialog:
         folders = ()
 
-        def __init__(self, _settings: object, _parent: object) -> None:
-            return None
+        def __init__(
+            self,
+            _settings: object,
+            _parent: object,
+            *,
+            plugins: object = None,
+        ) -> None:
+            del plugins
+            return
 
         def exec(self) -> int:
             return QDialog.DialogCode.Accepted

@@ -17,6 +17,11 @@ from iOpenPod.app.models.collection_list_model import (
     CollectionKind,
     CollectionListModel,
 )
+from iOpenPod.app.models.sync_filters import (
+    HostDateFilter,
+    HostSyncStatusFilter,
+    matches_date_filter,
+)
 from iOpenPod.app.models.track_table_model import TrackTableModel
 from iOpenPod.app.photo_controller import PhotoController
 from iOpenPod.GUI.navigation import PageId
@@ -65,6 +70,10 @@ class HostLibraryBrowser:
         choose_streams: Callable[[int], None] | None = None,
     ) -> None:
         self.workspace = workspace
+        self._selection = selection
+        self._date_filter = HostDateFilter.ALL
+        self._status_filter = HostSyncStatusFilter.ALL
+        self._filtered_track_ids: tuple[int, ...] = ()
         self.track_model = TrackTableModel(parent)
         self.album_model = AlbumListModel(self.track_model, parent)
         self.artist_model = CollectionListModel(
@@ -298,12 +307,57 @@ class HostLibraryBrowser:
         """Publish a complete scan to every shared Host Library view model."""
 
         self.library = library
+        self._date_filter = HostDateFilter.ALL
+        self._status_filter = HostSyncStatusFilter.ALL
         self._artwork_loader.replace_library(library)
         self._artwork_controller.invalidate()
         self._photo_loader.replace_library(library)
         self._photo_controller.invalidate()
         self.workspace.load(library.snapshot)
-        self.track_model.reset_tracks(library.snapshot.tracks)
+        self._apply_track_filters()
+
+    def set_filters(
+        self,
+        date_filter: HostDateFilter,
+        status_filter: HostSyncStatusFilter,
+    ) -> tuple[int, int]:
+        """Filter displayed Host tracks by modification date and iPod membership."""
+
+        self._date_filter = date_filter
+        self._status_filter = status_filter
+        return self._apply_track_filters()
+
+    def filtered_track_ids(self) -> tuple[int, ...]:
+        """Return track IDs currently displayed after active Host filters."""
+
+        return self._filtered_track_ids
+
+    def _apply_track_filters(self) -> tuple[int, int]:
+        if self.library is None:
+            self._filtered_track_ids = ()
+            return 0, 0
+        all_tracks = self.library.snapshot.tracks
+        if (
+            self._date_filter is HostDateFilter.ALL
+            and self._status_filter is HostSyncStatusFilter.ALL
+        ):
+            self._filtered_track_ids = tuple(track.track_id for track in all_tracks)
+            self.track_model.reset_tracks(all_tracks)
+            return len(all_tracks), len(all_tracks)
+        filtered = []
+        for track in all_tracks:
+            if not matches_date_filter(track.metadata.last_modified, self._date_filter):
+                continue
+            if self._selection is not None:
+                on_ipod = self._selection.track_on_ipod(track.track_id)
+                if self._status_filter is HostSyncStatusFilter.CAN_ADD and on_ipod:
+                    continue
+                if self._status_filter is HostSyncStatusFilter.ON_IPOD and not on_ipod:
+                    continue
+            filtered.append(track)
+        self._filtered_track_ids = tuple(track.track_id for track in filtered)
+        self.track_model.reset_tracks(tuple(filtered))
+        return len(filtered), len(all_tracks)
 
     @property
     def populated_pages(self) -> frozenset[PageId]:

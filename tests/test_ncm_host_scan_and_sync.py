@@ -322,9 +322,14 @@ def test_transcoder_converts_ncm_once_and_reuses_persistent_cache(
         assert any(name == "ncmdump" for name, _ in calls)
         assert any(name == "ffmpeg" for name, _ in calls)
         assert cache.stats().entry_count == 1
+        from storage.media_processing import media_workspace
+
+        with media_workspace(checkpoint=lambda: None) as verify_ws:
+            verify_ws.capture(first.source, expected=first.inspection.fingerprint)
 
     # Second prepare on the same file + policy must reuse the conversion cache
-    # without calling ncmdump or ffmpeg.
+    # without calling ncmdump or ffmpeg, and its inspection fingerprint must match
+    # the workspace copy so downstream lyrics/tag capture verification succeeds.
     calls.clear()
     with transcoder.prepare(
         HostPath(ncm_file),
@@ -342,6 +347,8 @@ def test_transcoder_converts_ncm_once_and_reuses_persistent_cache(
         )
         assert second.original_fingerprint == first_fingerprint
         assert not any(name in {"ncmdump", "ffmpeg"} for name, _ in calls)
+        with media_workspace(checkpoint=lambda: None) as verify_ws:
+            verify_ws.capture(second.source, expected=second.inspection.fingerprint)
 
     # Changing the conversion policy invalidates the cache key and re-converts.
     calls.clear()

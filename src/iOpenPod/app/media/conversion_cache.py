@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from iOpenPod.app.media.transcoding import TranscodeSettings
 
 _CACHE_SCHEMA_VERSION = 1
-_ONLINE_ENRICHMENT_CACHE_VERSION = 2
+_ONLINE_ENRICHMENT_CACHE_VERSION = 3
 _INDEX_FILENAME = "index.json"
 _HASH_CHUNK_SIZE = 1024 * 1024
 _SAFE_SUFFIX_RE = re.compile(r"\.[a-z0-9]{1,8}")

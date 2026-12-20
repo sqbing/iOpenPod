@@ -1068,8 +1068,8 @@ class MediaTranscoder:
                         hit.artifact_path,
                         f"cached{hit.artifact_path.path.suffix}",
                     )
-                    cached_result = inspector.inspect_captured(
-                        cached_copy, checkpoint=checkpoint
+                    cached_result = inspector.inspect(
+                        cached_copy.snapshot, checkpoint=checkpoint
                     )
                     cached_metadata = (
                         enrich_source_metadata(metadata, cached_result)
@@ -1119,8 +1119,10 @@ class MediaTranscoder:
             report(
                 MediaPreparationPhase.INSPECTING, "Inspecting data streams and metadata"
             )
-            observed = inspector.inspect_captured(
-                working_capture, checkpoint=checkpoint
+            observed = (
+                inspector.inspect(working_capture.snapshot, checkpoint=checkpoint)
+                if plugin is not None
+                else inspector.inspect_captured(working_capture, checkpoint=checkpoint)
             )
             if metadata is not None:
                 metadata = enrich_source_metadata(metadata, observed)
@@ -1636,6 +1638,8 @@ class MediaTranscoder:
                 )
             ):
                 result = inspector.inspect(output_path, checkpoint=checkpoint)
+                if metadata is not None:
+                    metadata = enrich_source_metadata(metadata, result)
             if result.fingerprint.size > 0xFFFFFFFF:
                 raise MediaInspectionError(
                     "media.output_too_large",

@@ -482,6 +482,33 @@ class SyncSelection(QObject):
             chain(self._track_paths.values(), self._photo_paths.values()), checked
         )
 
+    def select_only_host_tracks(
+        self,
+        track_ids: Iterable[int],
+        *,
+        keep_on_ipod: bool = True,
+    ) -> bool:
+        """Select only the given Host tracks while optionally keeping media on iPod."""
+
+        desired_paths = {
+            path
+            for track_id in track_ids
+            if (path := self._track_paths.get(track_id)) is not None
+        }
+        if keep_on_ipod:
+            desired_paths.update(self._on_ipod_host_paths)
+        all_host_paths = set(
+            chain(self._track_paths.values(), self._photo_paths.values())
+        )
+        current_host_paths = self._selected_host_paths & all_host_paths
+        changed_paths = current_host_paths.symmetric_difference(desired_paths)
+        if not changed_paths:
+            return False
+        self._selected_host_paths.difference_update(all_host_paths)
+        self._selected_host_paths.update(desired_paths)
+        self._host_membership_changed(changed_paths)
+        return True
+
     def revert_host_media_selection(self) -> bool:
         """Restore the scan's initial Host membership without resetting other choices."""
 

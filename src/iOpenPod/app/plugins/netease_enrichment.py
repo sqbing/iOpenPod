@@ -7,6 +7,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
@@ -37,14 +38,16 @@ _PICTURE: Any = Picture
 HttpFetcher = Callable[[str, float, int], bytes]
 
 _DEFAULT_TIMEOUT_SECONDS = 5.0
-_MAX_API_BYTES = 256 * 1024
+_MAX_API_BYTES = 512 * 1024
 _MAX_COVER_BYTES = 5 * 1024 * 1024
 _MAX_COVER_CACHE_ENTRIES = 64
 _MAX_COVER_CACHE_BYTES = 64 * 1024 * 1024
+_MAX_ALBUM_CACHE_ENTRIES = 128
 _MUSICBRAINZ_MIN_INTERVAL_SECONDS = 1.1
 _USER_AGENT = "iOpenPod/2.0 (+https://github.com/TheRealSavi/iOpenPod)"
 _LRC_TIMESTAMP_RE = re.compile(r"\[(?:\d{1,3}:\d{2}(?:\.\d{1,3})?)\]")
 _LRC_META_TAG_RE = re.compile(r"^\[(?:ti|ar|al|by|offset|re|ve):.*\]$", re.IGNORECASE)
+_NON_WORD_RE = re.compile(r"[\W_]+", re.UNICODE)
 _MUSICBRAINZ_RATE_LOCK = threading.Lock()
 _last_musicbrainz_request_at = 0.0
 
@@ -146,9 +149,93 @@ class _CoverArtCache:
 _ONLINE_COVER_CACHE = _CoverArtCache()
 
 
+@dataclass(frozen=True, slots=True)
+class _AlbumTrackEntry:
+    track_number: int
+    total_tracks: int
+    disc_number: int
+    total_discs: int
+
+
+@dataclass(frozen=True, slots=True)
+class _AlbumMetadataSnapshot:
+    year: int
+    album_artist: str
+    cover_url: str
+    tracks_by_id: dict[str, _AlbumTrackEntry]
+
+
+class _AlbumMetadataCache:
+    """Thread-safe bounded LRU cache with single-flight deduplication per NetEase album ID."""
+
+    def __init__(self, *, max_entries: int = _MAX_ALBUM_CACHE_ENTRIES) -> None:
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[str, _AlbumMetadataSnapshot] = OrderedDict()
+        self._inflight: dict[str, threading.Event] = {}
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def get_or_fetch(
+        self,
+        album_id: str,
+        *,
+        fetch_url: HttpFetcher,
+        timeout: float,
+    ) -> _AlbumMetadataSnapshot | None:
+        with self._lock:
+            cached = self._entries.get(album_id)
+            if cached is not None:
+                self._entries.move_to_end(album_id)
+                return cached
+            inflight_event = self._inflight.get(album_id)
+            if inflight_event is None:
+                own_event = threading.Event()
+                self._inflight[album_id] = own_event
+            else:
+                own_event = None
+
+        if inflight_event is not None:
+            inflight_event.wait()
+            with self._lock:
+                cached = self._entries.get(album_id)
+                if cached is not None:
+                    self._entries.move_to_end(album_id)
+                    return cached
+                return None
+
+        snapshot: _AlbumMetadataSnapshot | None = None
+        try:
+            album_url = f"https://music.163.com/api/v1/album/{album_id}"
+            payload = _fetch_json(album_url, fetch_url=fetch_url, timeout=timeout)
+            if payload is not None:
+                snapshot = _parse_netease_album_payload(payload)
+        finally:
+            with self._lock:
+                if snapshot is not None:
+                    self._entries.pop(album_id, None)
+                    self._entries[album_id] = snapshot
+                    while len(self._entries) > self._max_entries:
+                        self._entries.popitem(last=False)
+                self._inflight.pop(album_id, None)
+                if own_event is not None:
+                    own_event.set()
+        return snapshot
+
+
+_ONLINE_ALBUM_CACHE = _AlbumMetadataCache()
+
+
 def clear_online_cover_cache() -> None:
     """Clear the process-local online album cover cache."""
     _ONLINE_COVER_CACHE.clear()
+
+
+def clear_online_album_cache() -> None:
+    """Clear the process-local online NetEase album metadata cache."""
+    _ONLINE_ALBUM_CACHE.clear()
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,13 +287,13 @@ def default_http_fetch(url: str, timeout: float, max_bytes: int) -> bytes:
     """Fetch a bounded HTTP(S) payload without raising outside caller control."""
     if not is_valid_http_url(url):
         raise ValueError(f"Unsupported URL scheme or host: {url!r}")
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": _USER_AGENT,
-            "Accept": "application/json, image/jpeg, image/png, */*;q=0.5",
-        },
-    )
+    headers = {
+        "User-Agent": _USER_AGENT,
+        "Accept": "application/json, image/jpeg, image/png, */*;q=0.5",
+    }
+    if urllib.parse.urlsplit(url).hostname == "music.163.com":
+        headers["Referer"] = "https://music.163.com/"
+    request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         content_length = response.headers.get("Content-Length")
         if content_length is not None:
@@ -294,10 +381,138 @@ def _pace_musicbrainz_request() -> None:
         _last_musicbrainz_request_at = time.monotonic()
 
 
+def _extract_netease_artist_names(album: dict[str, object]) -> str:
+    album_artists = album.get("artists")
+    if isinstance(album_artists, list):
+        names = [
+            entry["name"].strip()
+            for entry in album_artists
+            if isinstance(entry, dict)
+            and isinstance(entry.get("name"), str)
+            and entry["name"].strip()
+        ]
+        if names:
+            return ", ".join(names)
+    primary = album.get("artist")
+    if isinstance(primary, dict):
+        name = primary.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return ""
+
+
+def _parse_netease_album_payload(
+    payload: dict[str, object],
+) -> _AlbumMetadataSnapshot | None:
+    album = payload.get("album")
+    songs = payload.get("songs")
+    if not isinstance(album, dict) and not isinstance(songs, list):
+        return None
+    album_dict = album if isinstance(album, dict) else {}
+    year = _parse_year_from_publish_time(album_dict.get("publishTime"))
+    album_size = _parse_positive_int(album_dict.get("size"))
+    album_artist = _extract_netease_artist_names(album_dict)
+    raw_pic = album_dict.get("picUrl")
+    cover_url = (
+        raw_pic if isinstance(raw_pic, str) and is_valid_http_url(raw_pic) else ""
+    )
+
+    raw_tracks: list[tuple[str, int, int]] = []
+    disc_counts: dict[int, int] = {}
+    disc_max_no: dict[int, int] = {}
+    max_disc = 0
+    if isinstance(songs, list):
+        for song in songs:
+            if not isinstance(song, dict):
+                continue
+            song_id = _parse_positive_int(song.get("id"))
+            if not song_id:
+                continue
+            track_no = _parse_positive_int(song.get("no"))
+            disc_no = _parse_positive_int(song.get("cd"))
+            effective_disc = disc_no or 1
+            raw_tracks.append((str(song_id), track_no, disc_no))
+            disc_counts[effective_disc] = disc_counts.get(effective_disc, 0) + 1
+            if track_no > disc_max_no.get(effective_disc, 0):
+                disc_max_no[effective_disc] = track_no
+            if disc_no > max_disc:
+                max_disc = disc_no
+
+    if not raw_tracks and not year and not album_artist and not cover_url:
+        return None
+
+    total_discs = max_disc if max_disc > 1 else (1 if max_disc == 1 else 0)
+    tracks_by_id: dict[str, _AlbumTrackEntry] = {}
+    for song_id_str, track_no, disc_no in raw_tracks:
+        effective_disc = disc_no or 1
+        if max_disc > 1:
+            total_tracks = max(
+                disc_counts.get(effective_disc, 0),
+                disc_max_no.get(effective_disc, 0),
+            )
+        else:
+            total_tracks = album_size or len(raw_tracks)
+        tracks_by_id[song_id_str] = _AlbumTrackEntry(
+            track_number=track_no,
+            total_tracks=total_tracks,
+            disc_number=disc_no,
+            total_discs=total_discs,
+        )
+
+    return _AlbumMetadataSnapshot(
+        year=year,
+        album_artist=album_artist,
+        cover_url=cover_url,
+        tracks_by_id=tracks_by_id,
+    )
+
+
+def _normalize_album_title(title: str) -> str:
+    normalized = unicodedata.normalize("NFKC", title).casefold()
+    return _NON_WORD_RE.sub("", normalized)
+
+
+def _extract_musicbrainz_release_fields(
+    release: dict[str, object],
+    *,
+    fallback_year: int,
+) -> tuple[int, int, int, str]:
+    year = 0
+    release_date = release.get("date")
+    if isinstance(release_date, str) and len(release_date) >= 4:
+        year = _parse_positive_int(release_date[:4])
+    year = year or fallback_year
+
+    track_number = 0
+    total_tracks = 0
+    media = release.get("media")
+    if isinstance(media, list) and media and isinstance(media[0], dict):
+        medium = media[0]
+        total_tracks = _parse_positive_int(medium.get("track-count"))
+        tracks = medium.get("track")
+        if isinstance(tracks, list) and tracks and isinstance(tracks[0], dict):
+            track_number = _parse_positive_int(tracks[0].get("number"))
+
+    album_artist = ""
+    credits_list = release.get("artist-credit")
+    if isinstance(credits_list, list):
+        names = [
+            entry["name"].strip()
+            for entry in credits_list
+            if isinstance(entry, dict)
+            and isinstance(entry.get("name"), str)
+            and entry["name"].strip()
+        ]
+        album_artist = ", ".join(names)
+
+    return year, track_number, total_tracks, album_artist
+
+
 def _fetch_musicbrainz_fallback(
     title: str,
     artist: str,
     *,
+    album: str = "",
     fetch_url: HttpFetcher,
     timeout: float,
 ) -> tuple[int, int, int, str]:
@@ -306,53 +521,84 @@ def _fetch_musicbrainz_fallback(
         return 0, 0, 0, ""
     if fetch_url is default_http_fetch:
         _pace_musicbrainz_request()
-    query = urllib.parse.quote(f'recording:"{title}" AND artist:"{artist}"')
-    url = f"https://musicbrainz.org/ws/2/recording/?query={query}&fmt=json&limit=1"
+    normalized_album = _normalize_album_title(album) if album else ""
+    if album.strip():
+        raw_query = (
+            f'recording:"{title}" AND artist:"{artist}" AND release:"{album.strip()}"'
+        )
+        limit = 5
+    else:
+        raw_query = f'recording:"{title}" AND artist:"{artist}"'
+        limit = 1
+    query = urllib.parse.quote(raw_query)
+    url = (
+        f"https://musicbrainz.org/ws/2/recording/?query={query}&fmt=json&limit={limit}"
+    )
     payload = _fetch_json(url, fetch_url=fetch_url, timeout=timeout)
     if not payload:
         return 0, 0, 0, ""
     recordings = payload.get("recordings")
     if not isinstance(recordings, list) or not recordings:
         return 0, 0, 0, ""
+
+    if normalized_album:
+        candidates: list[tuple[int, int, int, int, int, str]] = []
+        for rec in recordings:
+            if not isinstance(rec, dict):
+                continue
+            rec_year = 0
+            first_release_date = rec.get("first-release-date")
+            if isinstance(first_release_date, str) and len(first_release_date) >= 4:
+                rec_year = _parse_positive_int(first_release_date[:4])
+            releases = rec.get("releases")
+            if not isinstance(releases, list):
+                continue
+            for release in releases:
+                if not isinstance(release, dict):
+                    continue
+                rel_title = release.get("title")
+                if not isinstance(rel_title, str):
+                    continue
+                if _normalize_album_title(rel_title) != normalized_album:
+                    continue
+                year, track_number, total_tracks, album_artist = (
+                    _extract_musicbrainz_release_fields(release, fallback_year=rec_year)
+                )
+                is_official = 0 if release.get("status") == "Official" else 1
+                sort_year = year if year > 0 else 9999
+                candidates.append(
+                    (
+                        is_official,
+                        sort_year,
+                        year,
+                        track_number,
+                        total_tracks,
+                        album_artist,
+                    )
+                )
+        if not candidates:
+            return 0, 0, 0, ""
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        _, _, best_year, best_track, best_total, best_artist = candidates[0]
+        return best_year, best_track, best_total, best_artist
+
     first = recordings[0]
     if not isinstance(first, dict):
         return 0, 0, 0, ""
 
-    year = 0
-    track_number = 0
-    total_tracks = 0
-    album_artist = ""
-
+    fallback_year = 0
     first_release_date = first.get("first-release-date")
     if isinstance(first_release_date, str) and len(first_release_date) >= 4:
-        year = _parse_positive_int(first_release_date[:4])
+        fallback_year = _parse_positive_int(first_release_date[:4])
 
     releases = first.get("releases")
     if isinstance(releases, list) and releases and isinstance(releases[0], dict):
-        release = releases[0]
-        if not year:
-            release_date = release.get("date")
-            if isinstance(release_date, str) and len(release_date) >= 4:
-                year = _parse_positive_int(release_date[:4])
-        media = release.get("media")
-        if isinstance(media, list) and media and isinstance(media[0], dict):
-            medium = media[0]
-            total_tracks = _parse_positive_int(medium.get("track-count"))
-            tracks = medium.get("track")
-            if isinstance(tracks, list) and tracks and isinstance(tracks[0], dict):
-                track_number = _parse_positive_int(tracks[0].get("number"))
-        credits_list = release.get("artist-credit")
-        if isinstance(credits_list, list):
-            names = [
-                entry["name"].strip()
-                for entry in credits_list
-                if isinstance(entry, dict)
-                and isinstance(entry.get("name"), str)
-                and entry["name"].strip()
-            ]
-            album_artist = ", ".join(names)
+        return _extract_musicbrainz_release_fields(
+            releases[0],
+            fallback_year=fallback_year,
+        )
 
-    return year, track_number, total_tracks, album_artist
+    return fallback_year, 0, 0, ""
 
 
 def fetch_netease_online_enrichment(
@@ -373,36 +619,53 @@ def fetch_netease_online_enrichment(
     cover_url = metadata.cover_url if is_valid_http_url(metadata.cover_url) else ""
 
     music_id = metadata.external_track_id.strip()
-    if music_id.isdigit():
-        detail_url = (
-            f"https://music.163.com/api/song/detail/?id={music_id}&ids=[{music_id}]"
+    album_id = metadata.external_album_id.strip()
+
+    if album_id.isdigit():
+        album_snapshot = _ONLINE_ALBUM_CACHE.get_or_fetch(
+            album_id,
+            fetch_url=fetch_url,
+            timeout=timeout,
         )
-        detail = _fetch_json(detail_url, fetch_url=fetch_url, timeout=timeout)
-        songs = detail.get("songs") if detail else None
-        if isinstance(songs, list) and songs and isinstance(songs[0], dict):
-            song = songs[0]
-            track_number = _parse_positive_int(song.get("no"))
-            disc_number = _parse_positive_int(song.get("cd"))
-            album = song.get("album")
-            if isinstance(album, dict):
-                year = _parse_year_from_publish_time(album.get("publishTime"))
-                total_tracks = _parse_positive_int(album.get("size"))
-                if not cover_url:
-                    candidate_pic = album.get("picUrl")
-                    if isinstance(candidate_pic, str) and is_valid_http_url(
-                        candidate_pic
-                    ):
-                        cover_url = candidate_pic
-                album_artists = album.get("artists")
-                if isinstance(album_artists, list):
-                    names = [
-                        entry["name"].strip()
-                        for entry in album_artists
-                        if isinstance(entry, dict)
-                        and isinstance(entry.get("name"), str)
-                        and entry["name"].strip()
-                    ]
-                    album_artist = ", ".join(names)
+        if album_snapshot is not None:
+            year = album_snapshot.year
+            album_artist = album_snapshot.album_artist
+            if not cover_url and album_snapshot.cover_url:
+                cover_url = album_snapshot.cover_url
+            if music_id.isdigit():
+                track_entry = album_snapshot.tracks_by_id.get(music_id)
+                if track_entry is not None:
+                    track_number = track_entry.track_number
+                    total_tracks = track_entry.total_tracks
+                    disc_number = track_entry.disc_number
+                    total_discs = track_entry.total_discs
+
+    if music_id.isdigit():
+        if not (year and track_number and album_artist):
+            detail_url = (
+                f"https://music.163.com/api/song/detail/?id={music_id}&ids=[{music_id}]"
+            )
+            detail = _fetch_json(detail_url, fetch_url=fetch_url, timeout=timeout)
+            songs = detail.get("songs") if detail else None
+            if isinstance(songs, list) and songs and isinstance(songs[0], dict):
+                song = songs[0]
+                track_number = track_number or _parse_positive_int(song.get("no"))
+                disc_number = disc_number or _parse_positive_int(song.get("cd"))
+                album = song.get("album")
+                if isinstance(album, dict):
+                    year = year or _parse_year_from_publish_time(
+                        album.get("publishTime")
+                    )
+                    total_tracks = total_tracks or _parse_positive_int(
+                        album.get("size")
+                    )
+                    if not cover_url:
+                        candidate_pic = album.get("picUrl")
+                        if isinstance(candidate_pic, str) and is_valid_http_url(
+                            candidate_pic
+                        ):
+                            cover_url = candidate_pic
+                    album_artist = album_artist or _extract_netease_artist_names(album)
 
         lyric_url = f"https://music.163.com/api/song/lyric?id={music_id}&lv=1&tv=-1"
         lyric_payload = _fetch_json(lyric_url, fetch_url=fetch_url, timeout=timeout)
@@ -418,6 +681,7 @@ def fetch_netease_online_enrichment(
         mb_year, mb_track, mb_total, mb_album_artist = _fetch_musicbrainz_fallback(
             metadata.title,
             metadata.artist,
+            album=metadata.album,
             fetch_url=fetch_url,
             timeout=timeout,
         )

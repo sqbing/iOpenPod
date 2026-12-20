@@ -90,6 +90,7 @@ class SyncPlanItem:
     applied_stream_selection_sha256: str | None = None
     stream_selection_changed: bool = False
     rating: RatingDecision | None = None
+    host_modified_ns: int = 0
 
     def __post_init__(self) -> None:
         if self.rating is not None and (
@@ -484,6 +485,7 @@ def select_sync_plan(
                             name=item.name,
                             detail=item.detail,
                             host_path=item.host_path,
+                            host_modified_ns=item.host_modified_ns,
                         )
                     )
                 else:
@@ -501,6 +503,7 @@ def select_sync_plan(
                         name=item.name,
                         detail=item.detail,
                         host_path=item.host_path,
+                        host_modified_ns=item.host_modified_ns,
                         ipod_path=item.ipod_path,
                         ipod_id=item.ipod_id,
                     )
@@ -1151,6 +1154,7 @@ def _item(
         name=host.name,
         detail=host.detail or ipod.detail,
         host_path=host.path,
+        host_modified_ns=host.modified_ns,
         ipod_path=ipod.path,
         ipod_id=ipod.item_id,
         host_size_changed=host_size_changed,
@@ -1174,6 +1178,7 @@ def _host_only_item(candidate: _Candidate) -> SyncPlanItem:
         name=candidate.name,
         detail=candidate.detail,
         host_path=candidate.path,
+        host_modified_ns=candidate.modified_ns,
     )
 
 
@@ -1200,6 +1205,7 @@ def _attention_item(
         name=candidate.name,
         detail=candidate.detail,
         host_path=candidate.path if candidate.item_id is None else None,
+        host_modified_ns=candidate.modified_ns if candidate.item_id is None else 0,
         ipod_path=candidate.path if candidate.item_id is not None else None,
         ipod_id=candidate.item_id,
     )

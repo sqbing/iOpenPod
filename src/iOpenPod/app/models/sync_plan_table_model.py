@@ -16,6 +16,7 @@ from PySide6.QtCore import (
 )
 
 from iOpenPod.app.models.filter_compat import end_rows_filter_change
+from iOpenPod.app.models.sync_filters import HostDateFilter, matches_date_filter
 from iOpenPod.app.models.track_columns import rating_stars
 from iOpenPod.app.sync_plan import (
     SyncPlan,
@@ -216,6 +217,7 @@ class SyncPlanFilterModel(QSortFilterProxyModel):
         self._replaces_payload = replaces_payload
         self._actions: frozenset[SyncPlanAction] | None = None
         self._media_kind: SyncPlanMediaKind | None = None
+        self._date_filter = HostDateFilter.ALL
         self._query = ""
         self.setDynamicSortFilter(True)
         self.setSortRole(SyncPlanRole.SORT_VALUE)
@@ -232,6 +234,13 @@ class SyncPlanFilterModel(QSortFilterProxyModel):
             return
         self.beginFilterChange()
         self._media_kind = media_kind
+        end_rows_filter_change(self)
+
+    def set_date_filter(self, date_filter: HostDateFilter) -> None:
+        if date_filter is self._date_filter:
+            return
+        self.beginFilterChange()
+        self._date_filter = date_filter
         end_rows_filter_change(self)
 
     def set_query(self, query: str) -> None:
@@ -254,6 +263,11 @@ class SyncPlanFilterModel(QSortFilterProxyModel):
         if self._actions is not None and item.action not in self._actions:
             return False
         if self._media_kind is not None and item.media_kind is not self._media_kind:
+            return False
+        if self._date_filter is not HostDateFilter.ALL and not matches_date_filter(
+            item.host_modified_ns // 1_000_000_000,
+            self._date_filter,
+        ):
             return False
         if (
             self._replaces_payload is not None

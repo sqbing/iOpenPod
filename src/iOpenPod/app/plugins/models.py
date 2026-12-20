@@ -49,6 +49,7 @@ class PluginTrackMetadata:
     format_hint: str = ""
     embedded_artwork: bytes | None = None
     external_track_id: str = ""
+    external_album_id: str = ""
     cover_url: str = ""
     warning: str = ""
 

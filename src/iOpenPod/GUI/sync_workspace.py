@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QProgressBar,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -27,6 +28,7 @@ from iOpenPod.app.core.settings.media_tools import ConfiguredMediaTools
 from iOpenPod.app.core.settings.transcoding import read_transcoder_settings
 from iOpenPod.app.library_workspace import LibraryWorkspace
 from iOpenPod.app.media.inspection import MediaInspector
+from iOpenPod.app.models.sync_filters import HostDateFilter, HostSyncStatusFilter
 from iOpenPod.app.models.sync_selection import SyncSelection
 from iOpenPod.app.sync_plan import host_path_identity
 from iOpenPod.app.sync_storage import SyncStorageProjection
@@ -38,6 +40,7 @@ from iOpenPod.GUI.pages.sync_plan_page import SyncPlanPage
 from iOpenPod.GUI.presentation.i18n.text import english_count_fallback
 from iOpenPod.GUI.presentation.i18n.workflow import workflow_text
 from iOpenPod.GUI.presentation.theme.tokens import LAYOUT
+from iOpenPod.GUI.widgets.app_combo_box import AppComboBox
 from iOpenPod.GUI.widgets.eta_label import EtaLabel
 from iOpenPod.GUI.widgets.host_scan_issues import HostScanIssues
 from iOpenPod.GUI.widgets.playlist_sync_review import PlaylistSyncReview
@@ -417,11 +420,52 @@ class SyncWorkspace(QWidget):
             self.selection,
             selection_body,
         )
+        self._host_filter_bar = QFrame(selection_body)
+        self._host_filter_bar.setObjectName("syncHostFilterBar")
+        self._host_status_filter = AppComboBox(self._host_filter_bar)
+        self._host_status_filter.setObjectName("syncHostStatusFilter")
+        self._host_date_filter = AppComboBox(self._host_filter_bar)
+        self._host_date_filter.setObjectName("syncHostDateFilter")
+        for combo in (self._host_status_filter, self._host_date_filter):
+            combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._host_filter_count = QLabel(self._host_filter_bar)
+        self._host_filter_count.setObjectName("syncHostFilterCount")
+        self._host_filter_count.hide()
+        self._select_only_shown = ActionButton(
+            parent=self._host_filter_bar,
+            kind=ActionButtonKind.SECONDARY,
+        )
+        self._select_only_shown.setObjectName("syncHostSelectOnlyShown")
+        self._select_only_shown.setEnabled(False)
+        filter_bar_layout = QHBoxLayout(self._host_filter_bar)
+        filter_bar_layout.setContentsMargins(
+            LAYOUT.space_md,
+            LAYOUT.space_xs,
+            LAYOUT.space_md,
+            LAYOUT.space_xs,
+        )
+        filter_bar_layout.setSpacing(LAYOUT.space_xs)
+        filter_bar_layout.addWidget(self._host_status_filter)
+        filter_bar_layout.addWidget(self._host_date_filter)
+        filter_bar_layout.addWidget(self._host_filter_count)
+        filter_bar_layout.addStretch(1)
+        filter_bar_layout.addWidget(self._select_only_shown)
+        self._host_status_filter.currentIndexChanged.connect(self._apply_host_filters)
+        self._host_date_filter.currentIndexChanged.connect(self._apply_host_filters)
+        self._select_only_shown.clicked.connect(self._select_only_shown_tracks)
+
+        library_column = QWidget(selection_body)
+        library_column_layout = QVBoxLayout(library_column)
+        library_column_layout.setContentsMargins(0, 0, 0, 0)
+        library_column_layout.setSpacing(0)
+        library_column_layout.addWidget(self._host_filter_bar)
+        library_column_layout.addWidget(self._library_stack, 1)
+
         selection_layout = QHBoxLayout(selection_body)
         selection_layout.setContentsMargins(0, 0, 0, 0)
         selection_layout.setSpacing(0)
         selection_layout.addWidget(self._library_navigation)
-        selection_layout.addWidget(self._library_stack, 1)
+        selection_layout.addWidget(library_column, 1)
 
         self._revert_selection = ActionButton(
             parent=self, kind=ActionButtonKind.SECONDARY
@@ -632,6 +676,7 @@ class SyncWorkspace(QWidget):
         )
         self._storage_bar.set_device(active_ipod)
         browser = self._ensure_browser()
+        self._reset_host_filters()
         browser.load(library)
         self._refresh_storage_estimate()
         self._refresh_stream_error()
@@ -725,6 +770,7 @@ class SyncWorkspace(QWidget):
         self._reset_playlist_preview()
         self._storage_projection = None
         self._storage_bar.set_device(None)
+        self._reset_host_filters()
         self.selection.clear()
         self._review.clear_plan()
         self._set_stage(SyncStage.SCANNING)
@@ -767,9 +813,102 @@ class SyncWorkspace(QWidget):
             )
         )
         self._playlist_changes.retranslate()
+        self._retranslate_host_filters()
         self._refresh_selection_actions()
         self._refresh_playlist_preview()
         self._refresh_review_summary()
+
+    def _reset_host_filters(self) -> None:
+        for combo, value in (
+            (self._host_status_filter, HostSyncStatusFilter.ALL.value),
+            (self._host_date_filter, HostDateFilter.ALL.value),
+        ):
+            with QSignalBlocker(combo):
+                index = combo.findData(value)
+                combo.setCurrentIndex(max(0, index))
+        self._host_filter_count.clear()
+        self._host_filter_count.hide()
+
+    def _retranslate_host_filters(self) -> None:
+        status_data = self._host_status_filter.currentData()
+        date_data = self._host_date_filter.currentData()
+        self._host_status_filter.setAccessibleName(self.tr("Filter by iPod status"))
+        self._host_date_filter.setAccessibleName(self.tr("Filter by modification date"))
+        self._select_only_shown.setText(self.tr("Select only shown"))
+        self._select_only_shown.setToolTip(
+            self.tr(
+                "Select only the filtered tracks to add while keeping tracks already on iPod"
+            )
+        )
+        with QSignalBlocker(self._host_status_filter):
+            self._host_status_filter.clear()
+            for label, value in (
+                (self.tr("All tracks"), HostSyncStatusFilter.ALL.value),
+                (self.tr("Can add to iPod"), HostSyncStatusFilter.CAN_ADD.value),
+                (self.tr("On iPod"), HostSyncStatusFilter.ON_IPOD.value),
+            ):
+                self._host_status_filter.addItem(label, value)
+            index = self._host_status_filter.findData(status_data)
+            if index < 0:
+                index = self._host_status_filter.findData(
+                    HostSyncStatusFilter.ALL.value
+                )
+            self._host_status_filter.setCurrentIndex(max(0, index))
+        with QSignalBlocker(self._host_date_filter):
+            self._host_date_filter.clear()
+            for label, value in (
+                (self.tr("All dates"), HostDateFilter.ALL.value),
+                (self.tr("Today"), HostDateFilter.TODAY.value),
+                (self.tr("Last 7 days"), HostDateFilter.LAST_7_DAYS.value),
+                (self.tr("Last 30 days"), HostDateFilter.LAST_30_DAYS.value),
+            ):
+                self._host_date_filter.addItem(label, value)
+            index = self._host_date_filter.findData(date_data)
+            if index < 0:
+                index = self._host_date_filter.findData(HostDateFilter.ALL.value)
+            self._host_date_filter.setCurrentIndex(max(0, index))
+        self._apply_host_filters()
+
+    def _select_only_shown_tracks(self) -> None:
+        if self.browser is None or self.browser.library is None:
+            return
+        self.selection.select_only_host_tracks(
+            self.browser.filtered_track_ids(),
+            keep_on_ipod=True,
+        )
+
+    def _apply_host_filters(self) -> None:
+        if self.browser is None or self.browser.library is None:
+            self._host_filter_count.clear()
+            self._host_filter_count.hide()
+            self._select_only_shown.setEnabled(False)
+            return
+        try:
+            status_filter = HostSyncStatusFilter(
+                str(self._host_status_filter.currentData())
+            )
+        except ValueError:
+            status_filter = HostSyncStatusFilter.ALL
+        try:
+            date_filter = HostDateFilter(str(self._host_date_filter.currentData()))
+        except ValueError:
+            date_filter = HostDateFilter.ALL
+        shown, total = self.browser.set_filters(date_filter, status_filter)
+        self._select_only_shown.setEnabled(total > 0)
+        active = (
+            status_filter is not HostSyncStatusFilter.ALL
+            or date_filter is not HostDateFilter.ALL
+        )
+        if active:
+            self._host_filter_count.setText(
+                self.tr("Showing %1 of %2")
+                .replace("%1", f"{shown:,}")
+                .replace("%2", f"{total:,}")
+            )
+            self._host_filter_count.show()
+        else:
+            self._host_filter_count.clear()
+            self._host_filter_count.hide()
 
     def _refresh_stream_error(self) -> None:
         self._stream_error_label.setText(

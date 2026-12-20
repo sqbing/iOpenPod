@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from iOpenPod.app.models.sync_filters import HostDateFilter
 from iOpenPod.app.models.sync_plan_table_model import (
     SyncPlanFilterModel,
     SyncPlanTableModel,
@@ -94,7 +95,9 @@ class SyncPlanPage(QWidget):
         self._action_filter.setObjectName("syncPlanActionFilter")
         self._media_filter = AppComboBox(self)
         self._media_filter.setObjectName("syncPlanMediaFilter")
-        for combo in (self._action_filter, self._media_filter):
+        self._date_filter = AppComboBox(self)
+        self._date_filter.setObjectName("syncPlanDateFilter")
+        for combo in (self._action_filter, self._media_filter, self._date_filter):
             combo.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._search = SearchField(self)
         self._search.setObjectName("syncPlanSearch")
@@ -104,6 +107,7 @@ class SyncPlanPage(QWidget):
         filters.setSpacing(LAYOUT.space_xs)
         filters.addWidget(self._action_filter)
         filters.addWidget(self._media_filter)
+        filters.addWidget(self._date_filter)
         filters.addStretch(1)
         filters.addWidget(self._search)
         filters.addWidget(self._results)
@@ -161,6 +165,8 @@ class SyncPlanPage(QWidget):
         actions_layout.setSpacing(LAYOUT.space_xs)
         self._select_all = ActionButton(parent=self.review_actions)
         self._select_all.setObjectName("syncReviewSelectAll")
+        self._select_only_shown = ActionButton(parent=self.review_actions)
+        self._select_only_shown.setObjectName("syncReviewSelectOnlyShown")
         self._select_none = ActionButton(parent=self.review_actions)
         self._select_none.setObjectName("syncReviewSelectNone")
         self._expand_all = ActionButton(
@@ -173,6 +179,7 @@ class SyncPlanPage(QWidget):
         self._collapse_all.setObjectName("syncReviewCollapseAll")
         for button in (
             self._select_all,
+            self._select_only_shown,
             self._select_none,
             self._expand_all,
             self._collapse_all,
@@ -181,6 +188,7 @@ class SyncPlanPage(QWidget):
         actions_layout.addStretch(1)
         self.review_actions.hide()
         self._select_all.clicked.connect(lambda: self._set_all_checked(True))
+        self._select_only_shown.clicked.connect(self._select_only_shown_items)
         self._select_none.clicked.connect(lambda: self._set_all_checked(False))
         self._expand_all.clicked.connect(lambda: self._set_expanded(True))
         self._collapse_all.clicked.connect(lambda: self._set_expanded(False))
@@ -203,6 +211,7 @@ class SyncPlanPage(QWidget):
 
         self._action_filter.currentIndexChanged.connect(self._filter_action)
         self._media_filter.currentIndexChanged.connect(self._filter_media)
+        self._date_filter.currentIndexChanged.connect(self._filter_date)
         self._search.queryChanged.connect(self._proxy.set_query)
         self._proxy.modelReset.connect(self._filtered)
         self._proxy.rowsInserted.connect(self._filtered)
@@ -262,16 +271,21 @@ class SyncPlanPage(QWidget):
         self._proxy.set_query("")
         self._action_filter.setCurrentIndex(self._action_filter.findData("changes"))
         self._media_filter.setCurrentIndex(self._media_filter.findData("all"))
+        self._date_filter.setCurrentIndex(
+            self._date_filter.findData(HostDateFilter.ALL.value)
+        )
         self.retranslate_ui()
 
     def retranslate_ui(self) -> None:
         action_data = self._action_filter.currentData()
         media_data = self._media_filter.currentData()
+        date_data = self._date_filter.currentData()
         self._header.set_title(self.tr("Review Sync"))
         self._search.setPlaceholderText(self.tr("Search changes"))
         self._search.setAccessibleName(self.tr("Search the Sync Plan"))
         self._action_filter.setAccessibleName(self.tr("Filter Sync actions"))
         self._media_filter.setAccessibleName(self.tr("Filter media type"))
+        self._date_filter.setAccessibleName(self.tr("Filter by modification date"))
         self._action_filter.clear()
         for label, value in (
             (self.tr("Planned changes"), "changes"),
@@ -290,14 +304,27 @@ class SyncPlanPage(QWidget):
             (self.tr("Photos"), SyncPlanMediaKind.PHOTO.value),
         ):
             self._media_filter.addItem(label, value)
+        self._date_filter.clear()
+        for label, value in (
+            (self.tr("All dates"), HostDateFilter.ALL.value),
+            (self.tr("Today"), HostDateFilter.TODAY.value),
+            (self.tr("Last 7 days"), HostDateFilter.LAST_7_DAYS.value),
+            (self.tr("Last 30 days"), HostDateFilter.LAST_30_DAYS.value),
+        ):
+            self._date_filter.addItem(label, value)
         self._restore_filter(self._action_filter, action_data, "changes")
         self._restore_filter(self._media_filter, media_data, "all")
+        self._restore_filter(self._date_filter, date_data, HostDateFilter.ALL.value)
         self._select_all.setText(
             QCoreApplication.translate("CommonActions", "Select All")
         )
+        self._select_only_shown.setText(self.tr("Select Only Shown"))
         self._select_none.setText(self.tr("Select None"))
         self._select_all.setToolTip(
             self.tr("Select all changes, including removals hidden by filters")
+        )
+        self._select_only_shown.setToolTip(
+            self.tr("Select only the items shown by current filters")
         )
         self._select_none.setToolTip(
             self.tr("Deselect all changes, including those hidden by filters")
@@ -437,6 +464,19 @@ class SyncPlanPage(QWidget):
         if self._selection is not None:
             self._selection.set_review_items_checked(self._model.plan.items, checked)
 
+    def _select_only_shown_items(self) -> None:
+        if self._selection is None:
+            return
+        items = self._model.plan.items
+        shown_items = []
+        for row in range(self._proxy.rowCount()):
+            source_row = self._proxy.mapToSource(self._proxy.index(row, 0)).row()
+            if 0 <= source_row < len(items):
+                shown_items.append(items[source_row])
+        self._selection.set_review_items_checked(items, False)
+        if shown_items:
+            self._selection.set_review_items_checked(shown_items, True)
+
     def _set_expanded(self, expanded: bool) -> None:
         for group in self._groups:
             group.set_expanded(expanded)
@@ -464,11 +504,20 @@ class SyncPlanPage(QWidget):
         self._proxy.set_media_kind(media_kind)
         self._filtered()
 
+    def _filter_date(self) -> None:
+        try:
+            date_filter = HostDateFilter(str(self._date_filter.currentData()))
+        except ValueError:
+            date_filter = HostDateFilter.ALL
+        self._proxy.set_date_filter(date_filter)
+        self._filtered()
+
     def _filtered(self) -> None:
         count = self._proxy.rowCount()
         self._results.setText(item_count_text(count))
         for group in self._groups:
             group.refresh()
+        self._select_only_shown.setEnabled(self._selection is not None and count > 0)
         self._expand_all.setEnabled(count > 0)
         self._collapse_all.setEnabled(count > 0)
         if any(not group.isHidden() for group in self._groups):

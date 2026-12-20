@@ -154,6 +154,8 @@ def parse_ncm_header(
     format_hint = _string_field(meta_fields, "format").casefold()
     raw_music_id = _int_field(meta_fields, "musicId")
     external_track_id = str(raw_music_id) if raw_music_id > 0 else ""
+    raw_album_id = _int_field(meta_fields, "albumId")
+    external_album_id = str(raw_album_id) if raw_album_id > 0 else ""
     raw_album_pic = _string_field(meta_fields, "albumPic")
     cover_url = raw_album_pic if is_valid_http_url(raw_album_pic) else ""
     return PluginTrackMetadata(
@@ -165,6 +167,7 @@ def parse_ncm_header(
         format_hint=format_hint,
         embedded_artwork=embedded_artwork,
         external_track_id=external_track_id,
+        external_album_id=external_album_id,
         cover_url=cover_url,
         warning=warning,
     )

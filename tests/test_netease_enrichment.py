@@ -24,6 +24,7 @@ from iOpenPod.app.plugins.netease_enrichment import (
     OnlineEnrichmentData,
     apply_enrichment_to_audio_file,
     audio_file_has_embedded_cover,
+    clear_online_album_cache,
     clear_online_cover_cache,
     fetch_netease_online_enrichment,
     is_valid_http_url,
@@ -44,8 +45,9 @@ _FAKE_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
 @pytest.fixture(autouse=True)
-def _reset_online_cover_cache() -> None:
+def _reset_online_caches() -> None:
     clear_online_cover_cache()
+    clear_online_album_cache()
 
 
 def _build_ncm_bytes(
@@ -86,6 +88,7 @@ def test_parse_ncm_header_retains_music_id_and_album_pic() -> None:
     raw = _build_ncm_bytes(
         {
             "musicId": 186016,
+            "albumId": 18905,
             "musicName": "晴天",
             "artist": [["周杰伦", 6452]],
             "album": "叶惠美",
@@ -96,13 +99,15 @@ def test_parse_ncm_header_retains_music_id_and_album_pic() -> None:
     )
     parsed = parse_ncm_header(io.BytesIO(raw), fallback_title="fallback")
     assert parsed.external_track_id == "186016"
+    assert parsed.external_album_id == "18905"
     assert parsed.cover_url == "https://p1.music.126.net/example/cover.jpg"
 
-    # String-encoded numeric musicId values (common in newer NetEase .ncm files)
+    # String-encoded numeric musicId/albumId values (common in newer NetEase .ncm files)
     # must also be parsed.
     string_id_raw = _build_ncm_bytes(
         {
             "musicId": "2106374692",
+            "albumId": "3084625",
             "musicName": "细雨轻声",
             "artist": [["小霞", 1192056]],
             "album": "小霞3.0",
@@ -112,6 +117,7 @@ def test_parse_ncm_header_retains_music_id_and_album_pic() -> None:
     )
     parsed_str = parse_ncm_header(io.BytesIO(string_id_raw), fallback_title="fallback")
     assert parsed_str.external_track_id == "2106374692"
+    assert parsed_str.external_album_id == "3084625"
     assert parsed_str.length_ms == 293466
 
     # Non-HTTP schemes are rejected.
@@ -432,3 +438,181 @@ def test_online_cover_cache_deduplicates_sequential_and_concurrent_fetches() -> 
     assert cover_fetch_count == 1
     assert next_track.cover_data == _FAKE_JPEG
     assert next_track.cover_mime == "image/jpeg"
+
+
+def test_online_album_cache_fetches_once_and_skips_song_detail() -> None:
+    album_fetch_count = 0
+    requested: list[str] = []
+
+    def _mock_fetch(url: str, timeout: float, max_bytes: int) -> bytes:
+        nonlocal album_fetch_count
+        del timeout, max_bytes
+        requested.append(url)
+        if url == "https://music.163.com/api/v1/album/3084625":
+            album_fetch_count += 1
+            return json.dumps(
+                {
+                    "code": 200,
+                    "album": {
+                        "name": "醒着做梦",
+                        "size": 10,
+                        "publishTime": 1419264000000,  # 2014-12-22 UTC
+                        "artists": [{"name": "张学友"}],
+                        "picUrl": "https://p1.music.126.net/wake.jpg",
+                    },
+                    "songs": [
+                        {"id": 29822043, "no": 1, "cd": "1", "name": "用余生去爱"},
+                        {"id": 29822036, "no": 2, "cd": "1", "name": "时间有泪"},
+                        {"id": 29822044, "no": 7, "cd": "1", "name": "我醒着做梦"},
+                    ],
+                }
+            ).encode("utf-8")
+        if "api/song/lyric" in url:
+            return json.dumps({"lrc": {"lyric": "[00:01.00]歌词"}}).encode("utf-8")
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    first = fetch_netease_online_enrichment(
+        PluginTrackMetadata(
+            title="用余生去爱",
+            artist="张学友",
+            album="醒着做梦",
+            external_track_id="29822043",
+            external_album_id="3084625",
+        ),
+        need_cover=False,
+        fetch_url=_mock_fetch,
+    )
+    second = fetch_netease_online_enrichment(
+        PluginTrackMetadata(
+            title="时间有泪",
+            artist="张学友",
+            album="醒着做梦",
+            external_track_id="29822036",
+            external_album_id="3084625",
+        ),
+        need_cover=False,
+        fetch_url=_mock_fetch,
+    )
+    assert album_fetch_count == 1
+    assert first.year == 2014
+    assert first.track_number == 1
+    assert first.total_tracks == 10
+    assert first.disc_number == 1
+    assert first.total_discs == 1
+    assert first.album_artist == "张学友"
+    assert second.track_number == 2
+    assert second.total_tracks == 10
+    assert not any("api/song/detail" in url for url in requested)
+    assert not any("musicbrainz.org" in url for url in requested)
+
+
+def test_musicbrainz_fallback_matches_album_and_rejects_mismatched_live_releases() -> (
+    None
+):
+    requested_urls: list[str] = []
+
+    def _mock_fetch_matching(url: str, timeout: float, max_bytes: int) -> bytes:
+        del timeout, max_bytes
+        requested_urls.append(url)
+        if "music.163.com" in url:
+            return json.dumps({"code": 405, "songs": []}).encode("utf-8")
+        if "musicbrainz.org" in url:
+            return json.dumps(
+                {
+                    "recordings": [
+                        {
+                            "first-release-date": "2014-12-23",
+                            "releases": [
+                                {
+                                    "title": "A CLASSIC TOUR 学友·经典世界巡回演唱会",
+                                    "status": "Official",
+                                    "date": "2017-01-01",
+                                    "artist-credit": [{"name": "张学友"}],
+                                    "media": [
+                                        {
+                                            "track-count": 15,
+                                            "track": [{"number": "4"}],
+                                        }
+                                    ],
+                                },
+                                {
+                                    "title": "醒着做梦",
+                                    "status": "Official",
+                                    "date": "2014-12-23",
+                                    "artist-credit": [{"name": "张学友"}],
+                                    "media": [
+                                        {
+                                            "track-count": 10,
+                                            "track": [{"number": "2"}],
+                                        }
+                                    ],
+                                },
+                            ],
+                        }
+                    ]
+                }
+            ).encode("utf-8")
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    matched = fetch_netease_online_enrichment(
+        PluginTrackMetadata(
+            title="时间有泪",
+            artist="张学友",
+            album="醒着做梦",
+            external_track_id="29822036",
+        ),
+        need_cover=False,
+        fetch_url=_mock_fetch_matching,
+    )
+    assert matched.year == 2014
+    assert matched.track_number == 2
+    assert matched.total_tracks == 10
+    assert matched.album_artist == "张学友"
+    assert any("release%3A%22" in url for url in requested_urls)
+
+    # When MusicBrainz returns only a different album (e.g., live compilation),
+    # do NOT corrupt track_number/year with that wrong album's data.
+    def _mock_fetch_wrong_album_only(url: str, timeout: float, max_bytes: int) -> bytes:
+        del timeout, max_bytes
+        if "music.163.com" in url:
+            return json.dumps({"code": 405, "songs": []}).encode("utf-8")
+        if "musicbrainz.org" in url:
+            return json.dumps(
+                {
+                    "recordings": [
+                        {
+                            "first-release-date": "2021-01-01",
+                            "releases": [
+                                {
+                                    "title": "学友·经典 世界巡回演唱会 2021",
+                                    "status": "Official",
+                                    "date": "2021-01-01",
+                                    "artist-credit": [{"name": "张学友"}],
+                                    "media": [
+                                        {
+                                            "track-count": 17,
+                                            "track": [{"number": "12"}],
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ]
+                }
+            ).encode("utf-8")
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    rejected = fetch_netease_online_enrichment(
+        PluginTrackMetadata(
+            title="我醒着做梦",
+            artist="张学友",
+            album="醒着做梦",
+            external_track_id="29822044",
+        ),
+        need_cover=False,
+        fetch_url=_mock_fetch_wrong_album_only,
+    )
+    assert rejected.year == 0
+    assert rejected.track_number == 0
+    assert rejected.total_tracks == 0
+    assert rejected.album_artist == ""
