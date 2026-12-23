@@ -2445,7 +2445,7 @@ Close this window and select the iPod again. In Device Summary, choose Install u
         </message>
         <message>
             <source>Playback history and On-The-Go Playlists were saved. Safely eject before unplugging; device flushing could not be confirmed.</source>
-            <translation>播放历史和 On-The-Go 播放列表已保存。拔出前请先安全推出；无法确认设备写入刷新是否完成。</translation>
+            <translation>播放历史和 On-The-Go 播放列表已保存，但无法确认数据是否已全部写入 iPod。请先安全推出，再拔下连接线。</translation>
         </message>
         <message>
             <source>The iPod's desktop name or icon could not be fully updated.</source>
@@ -4158,7 +4158,7 @@ Close this window and select the iPod again. In Device Summary, choose Install u
         </message>
         <message>
             <source>Library changes saved and verified. Eject your iPod before disconnecting.</source>
-            <translation>资料库更改已保存并验证完成。断开连接前请先推出你的 iPod。</translation>
+            <translation>资料库更改已保存并验证。断开连接前请先安全推出 iPod。</translation>
         </message>
         <message>
             <source>Changes could not be saved. See Review Changes for details.</source>
@@ -4388,7 +4388,7 @@ Close this window and select the iPod again. In Device Summary, choose Install u
         </message>
         <message>
             <source>Keep the iPod's media and databases exactly as they are and stop offering this recovery? An interrupted Sync may have left missing files or incomplete Library changes. Recovery copies will remain on the iPod for manual recovery, but automatic restoration of this transaction will no longer be offered.</source>
-            <translation>要保持 iPod 的媒体和数据库原样不变并停止提示此恢复操作吗？中断的同步可能已导致文件缺失或资料库更改不完整。恢复副本仍会保留在 iPod 上以供手动恢复，但不会再提供此事务的自动恢复。</translation>
+            <translation>要保留 iPod 上现有的媒体和数据库，并不再提示本次恢复操作吗？中断的同步可能造成文件缺失或资料库更改不完整。恢复副本仍会保留在 iPod 上，可用于手动恢复，但不再提供本次操作的自动恢复选项。</translation>
         </message>
         <message>
             <source>Eject Without Saving Changes?</source>
@@ -4416,7 +4416,7 @@ Close this window and select the iPod again. In Device Summary, choose Install u
         </message>
         <message>
             <source>%1 is safe to disconnect.</source>
-            <translation>现在可以安全断开 %1。</translation>
+            <translation>现在可以安全拔下 %1。</translation>
         </message>
         <message>
             <source>Could Not Safely Eject iPod</source>
@@ -5612,7 +5612,7 @@ Close this window and select the iPod again. In Device Summary, choose Install u
         </message>
         <message>
             <source>Watch the estimated storage as you choose. Press Review Sync when your selection is ready. Nothing has been transferred yet.</source>
-            <translation>选择时可留意预计占用空间。确认无误后点击“核对同步”，此时尚未传输任何文件。</translation>
+            <translation>选择时请留意预计占用空间。选好后点击“核对同步”。此时尚未传输任何文件。</translation>
         </message>
         <message>
             <source>4. Review, then sync</source>
@@ -5624,7 +5624,7 @@ Close this window and select the iPod again. In Device Summary, choose Install u
         </message>
         <message>
             <source>Press Sync Selected to apply the checked changes. Keep your iPod connected until Sync finishes, check the result, then eject it before unplugging.</source>
-            <translation>点击“同步所选项”以应用勾选的更改。在同步完成前请保持 iPod 连接，确认结果后先推出设备再拔出。</translation>
+            <translation>点击“同步所选项”以应用勾选的更改。同步完成前请保持 iPod 连接；确认同步结果后，先安全推出设备，再拔下连接线。</translation>
         </message>
         <message>
             <source>Could not save the language. Please try again.</source>
@@ -9093,7 +9093,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Cancellation requested; waiting for a safe stopping point. Keep the iPod connected.</source>
-            <translation>已请求取消，正在等待安全的停止点。请保持 iPod 连接。</translation>
+            <translation>已请求取消，正在等待可以安全停止的时机。请保持 iPod 连接。</translation>
         </message>
         <message>
             <source>items</source>
@@ -9125,7 +9125,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Cancellation requested. Waiting for a safe stopping point. If publication has started, Sync finishes the protected commit. Keep the iPod connected.</source>
-            <translation>已请求取消，正在等待安全的停止点。如果写入发布已开始，同步会先完成受保护的提交。请保持 iPod 连接。</translation>
+            <translation>已请求取消，正在等待可以安全停止的时机。如果已开始正式写入，同步会先完成这一步再停止。请保持 iPod 连接。</translation>
         </message>
         <message>
             <source>Cleaning up completed Sync</source>
@@ -9281,15 +9281,15 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Sync was interrupted. Restore Previous Library puts back the files from before the interrupted changes. Keep Current Contents leaves the iPod as it is and stops asking to restore. Some changes may be incomplete. Recovery copies are retained.</source>
-            <translation>同步已中断。“恢复之前的资料库”会放回中断更改前的文件；“保留当前内容”会维持 iPod 现状且不再提示恢复。部分更改可能不完整。恢复副本将被保留。</translation>
+            <translation>同步已中断。“恢复之前的资料库”会还原中断前的文件；“保留当前内容”会维持 iPod 现状，并不再提示恢复。部分更改可能尚未完成。恢复副本将保留。</translation>
         </message>
         <message>
             <source>The iPod was left as it is. The interrupted Sync may be incomplete. Review the Library and scan again before making further changes.</source>
-            <translation>iPod 已维持现状，中断的同步可能不完整。在执行进一步更改前，请检查资料库并重新扫描。</translation>
+            <translation>已保留 iPod 当前内容。中断的同步可能尚未完成。请先检查资料库并重新扫描，再进行其他更改。</translation>
         </message>
         <message>
             <source>The previous Library was restored. The interrupted Sync was not applied. Scan again when you are ready.</source>
-            <translation>之前的资料库已恢复，中断的同步未被应用。准备好后请重新扫描。</translation>
+            <translation>已恢复之前的资料库。中断的同步更改未生效。准备好后请重新扫描。</translation>
         </message>
         <message>
             <source>Some temporary recovery files remain. Choose Retry Cleanup to remove them; your saved changes will be kept.</source>
@@ -9412,7 +9412,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Review Sync</source>
-            <translation>审核同步</translation>
+            <translation>核对同步</translation>
         </message>
         <message>
             <source>Search changes</source>
@@ -9528,7 +9528,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>No media changes to review. Your selected media is already in sync. Choose All items to inspect it, or edit your selection.</source>
-            <translation>没有需要审核的媒体更改。你选择的媒体已处于同步状态。可选择“全部项目”进行查看，或编辑你的选择。</translation>
+            <translation>没有需要核对的媒体更改。所选媒体已同步。可选择“全部项目”查看，或修改选择。</translation>
         </message>
         <message>
             <source>No items match these filters. Change a filter or clear the search to see the rest of the plan.</source>
@@ -10025,7 +10025,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Review Sync</source>
-            <translation>审核同步</translation>
+            <translation>核对同步</translation>
         </message>
         <message>
             <source>Revert selections</source>
@@ -11932,7 +11932,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Cancellation arrived after publication began. Sync finished and verified the selected changes to keep the iPod Library consistent.</source>
-            <translation>取消请求在开始发布后才到达。为保持 iPod 资料库一致，同步已完成并校验了所选更改。</translation>
+            <translation>正式写入开始后才收到取消请求。为确保 iPod 资料库的一致性，同步已完成并验证所选更改。</translation>
         </message>
         <message>
             <source>Cancelling setup…</source>
@@ -12756,7 +12756,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Library changes were saved and recovery files were removed, but the final device flush could not be confirmed. Safely eject before unplugging.</source>
-            <translation>资料库更改已保存且恢复文件已移除，但无法确认最终设备写入刷新。拔出前请安全推出。</translation>
+            <translation>资料库更改已保存，恢复文件已移除，但无法确认数据是否已全部写入 iPod。请先安全推出，再拔下连接线。</translation>
         </message>
         <message>
             <source>Library changes were saved, but Genius audio profiles could not be cached for the iPod. A later Sync may repeat audio analysis.</source>
@@ -12772,7 +12772,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Library changes were verified, but the system could not confirm a complete device flush. Use the operating system's safe eject before unplugging.</source>
-            <translation>资料库更改已验证，但系统无法确认设备已完成写入刷新。拔出前请使用操作系统的安全推出功能。</translation>
+            <translation>资料库更改已验证，但系统无法确认数据是否已全部写入设备。拔下连接线前，请使用操作系统的安全推出功能。</translation>
         </message>
         <message>
             <source>Library timezone</source>
@@ -13268,7 +13268,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Podcast files were verified, but the operating system did not confirm a complete device flush. Safe-eject before unplugging.</source>
-            <translation>播客文件已验证，但操作系统未确认设备已完成写入刷新。拔出前请安全推出。</translation>
+            <translation>播客文件已验证，但操作系统无法确认数据是否已全部写入设备。请先安全推出，再拔下连接线。</translation>
         </message>
         <message>
             <source>Podcast group headers have invalid Tracks or show titles.</source>
@@ -13648,11 +13648,11 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Recovery files were removed, but device flushing could not be confirmed. Safely eject before unplugging. {detail}</source>
-            <translation>恢复文件已移除，但无法确认设备缓存已完全刷写。拔出前请先安全推出。{detail}</translation>
+            <translation>恢复文件已移除，但无法确认数据是否已全部写入设备。请先安全推出，再拔下连接线。{detail}</translation>
         </message>
         <message>
             <source>Recovery files were removed, but device flushing could not be confirmed. Safely eject before unplugging. {error}</source>
-            <translation>恢复文件已移除，但无法确认设备缓存已完全刷写。拔出前请先安全推出。{error}</translation>
+            <translation>恢复文件已移除，但无法确认数据是否已全部写入设备。请先安全推出，再拔下连接线。{error}</translation>
         </message>
         <message>
             <source>Recovery-file cleanup could not finish for {path}: {error}</source>
@@ -14180,7 +14180,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Sync recovery files were removed, but device flushing could not be confirmed. Safely eject before unplugging. {detail}</source>
-            <translation>同步恢复文件已移除，但无法确认设备缓存已完全刷写。拔出前请先安全推出。{detail}</translation>
+            <translation>同步恢复文件已移除，但无法确认数据是否已全部写入设备。请先安全推出，再拔下连接线。{detail}</translation>
         </message>
         <message>
             <source>Sync remains committed. Reconnect the same iPod and choose Retry Cleanup. Safely eject before unplugging.</source>
@@ -14196,7 +14196,7 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Sync succeeded and recovery files were removed, but the final device flush could not be confirmed. Safely eject before unplugging.</source>
-            <translation>同步成功且恢复文件已移除，但无法确认最终的设备缓存刷写。拔出前请先安全推出。</translation>
+            <translation>同步成功，恢复文件已移除，但无法确认数据是否已全部写入设备。请先安全推出，再拔下连接线。</translation>
         </message>
         <message>
             <source>Sync succeeded, but recovery-file cleanup could not finish. Keep the iPod connected and choose Retry Cleanup before unplugging.</source>
@@ -14208,11 +14208,11 @@ Playlists: %3</source>
         </message>
         <message>
             <source>Sync was cancelled before publication. Temporary Host files were removed; the iPod Library is unchanged.</source>
-            <translation>同步在提交前已取消。电脑临时文件已移除，iPod 资料库未作更改。</translation>
+            <translation>同步在正式写入前已取消。电脑上的临时文件已移除，iPod 资料库保持不变。</translation>
         </message>
         <message>
             <source>Sync was interrupted and its previous Library could not be restored. Reconnect the same iPod and recover this transaction before further writes.</source>
-            <translation>同步已中断，且无法恢复之前的资料库。请重新连接同一台 iPod，并在执行进一步写入前恢复此事务。</translation>
+            <translation>同步已中断，无法恢复之前的资料库。请重新连接同一台 iPod，并在继续写入前完成本次同步的恢复。</translation>
         </message>
         <message>
             <source>Syncing batch {index} of {total}.</source>
